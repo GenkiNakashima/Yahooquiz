@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>デイリーチャレンジ — JAIJAI</title>
+<link rel="icon" type="image/png" href="/static/images/aiquiz-favicon.png">
+<link rel="stylesheet" href="/static/css/theme.css">
+<style>
+  body { display: flex; flex-direction: column; }
+
+  .section-label {
+    font-size: 9px; font-weight: 300; letter-spacing: 0.28em;
+    text-transform: uppercase; color: rgba(26,26,24,0.45);
+    text-align: center; margin-bottom: 10px;
+    animation: fadeUp 0.6s var(--ease) 0.1s both;
+  }
+  .section-title {
+    font-family: var(--font-display);
+    font-size: 40px; font-weight: 300; letter-spacing: 0.08em;
+    color: var(--charcoal); text-align: center;
+    animation: fadeUp 0.7s var(--ease) 0.15s both;
+  }
+  .daily-card {
+    width: 100%; max-width: 520px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(184,150,46,0.15); border-radius: 2px;
+    padding: 32px 36px; text-align: center;
+    animation: fadeUp 0.8s var(--ease) 0.3s both;
+  }
+  .daily-date {
+    font-family: var(--font-display); font-size: 26px; font-weight: 400;
+    letter-spacing: 0.08em; color: var(--charcoal);
+  }
+  .daily-rules {
+    margin: 18px 0 0; padding: 0; list-style: none;
+    font-size: 13px; line-height: 1.9; color: rgba(26,26,24,0.65);
+  }
+  .streak {
+    display: none; margin-top: 18px;
+    font-size: 14px; letter-spacing: 0.06em; color: var(--charcoal);
+  }
+  .streak strong { font-size: 20px; color: var(--gold); }
+  .streak-note { display: block; margin-top: 4px; font-size: 11px; color: rgba(26,26,24,0.5); }
+  .played-note { margin-top: 18px; font-size: 14px; color: var(--charcoal); }
+  .start-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 16px;
+    margin-top: 26px; min-width: 240px; height: 56px; padding: 0 40px;
+    background: var(--charcoal); border: 1px solid var(--charcoal); border-radius: 2px;
+    font-family: var(--font-display); font-size: 18px; font-weight: 400;
+    letter-spacing: 0.12em; color: var(--off-white); cursor: pointer;
+    transition: all 0.35s var(--ease);
+  }
+  .start-btn:hover { border-color: var(--gold); transform: translateY(-2px); }
+  .start-btn:disabled { cursor: wait; opacity: 0.55; transform: none; }
+  .generating-message {
+    margin-top: 18px; font-size: 13px; letter-spacing: 0.05em; color: var(--charcoal);
+  }
+  .back-link {
+    display: inline-block; margin-top: 18px; font-size: 11px; letter-spacing: 0.16em;
+    color: rgba(26,26,24,0.55); text-decoration: none;
+  }
+  @media (max-width: 600px) {
+    .section-title { font-size: 30px; }
+    .daily-card { padding: 28px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-letters" aria-hidden="true">
+  <span class="bg-letter" style="font-size:280px;top:-40px;left:-30px;transform:rotate(-8deg)">D</span>
+  <span class="bg-letter" style="font-size:320px;top:200px;left:-60px;transform:rotate(3deg)">A</span>
+  <span class="bg-letter" style="font-size:300px;top:-20px;right:-50px;transform:rotate(6deg)">I</span>
+  <span class="bg-letter" style="font-size:260px;top:600px;right:-40px;transform:rotate(5deg)">Y</span>
+</div>
+
+<header class="topbar">
+  <div class="topbar-left">
+    <a href="/" class="topbar-brand">JAIJAI</a>
+  </div>
+  <nav class="topbar-nav" id="topbarNav">
+    <a href="/" class="nav-btn">ゲーム</a>
+    <a href="/daily" class="nav-btn active">デイリー</a>
+    <a href="/dashboard" class="nav-btn">ダッシュボード</a>
+    <a href="/leaderboard" class="nav-btn">ランキング</a>
+  </nav>
+  <button class="hamburger-btn" id="hamburgerBtn" aria-label="メニューを開く">
+    <span class="hamburger-line"></span>
+    <span class="hamburger-line"></span>
+    <span class="hamburger-line"></span>
+  </button>
+</header>
+
+<main class="stage" style="gap:24px">
+  <div>
+    <div class="section-label">Daily Challenge</div>
+    <div class="section-title">デイリーチャレンジ</div>
+  </div>
+
+  <div class="daily-card">
+    <div class="daily-date" id="dailyDate" data-date="{{ daily_date }}">{{ daily_date | replace('-', '/') }}</div>
+    <ul class="daily-rules">
+      <li>今日のニュースから全員同じ{{ total }}問</li>
+      <li>ジャンルは「{{ genre_label }}」、AIの強さはノーマルで固定</li>
+      <li>挑戦できるのは1日1回だけです</li>
+    </ul>
+
+    <div class="streak" id="streak">
+      <span id="streakText"></span>
+      <span class="streak-note" id="streakNote"></span>
+    </div>
+
+    {% if already_played %}
+      <p class="played-note" id="playedNote">今日のデイリーチャレンジは挑戦済みです。また明日挑戦してください。</p>
+    {% else %}
+      <p class="played-note" id="playedNote" hidden>今日のデイリーチャレンジは挑戦済みです。また明日挑戦してください。</p>
+      <form action="/daily" method="post" id="dailyForm">
+        <button type="submit" class="start-btn" id="startBtn"><span>挑戦する</span></button>
+        <p id="generatingMessage" class="generating-message" hidden>
+          今日の問題を準備中です…（その日最初の挑戦では数十秒かかることがあります）
+        </p>
+      </form>
+    {% endif %}
+    <a href="/" class="back-link">トップへ戻る</a>
+  </div>
+</main>
+
+<script>
+const accessToken = localStorage.getItem('access_token');
+if (accessToken) {
+  // ログイン中は連続日数と、このアカウントで今日すでに挑戦したかを表示する
+  fetch('/api/daily/status', { headers: { 'Authorization': `Bearer ${accessToken}` } })
+    .then(r => r.ok ? r.json() : null)
+    .then(status => {
+      if (!status) return;
+      document.getElementById('streakText').innerHTML =
+        `🔥 連続 <strong>${Number(status.streak) || 0}</strong> 日`;
+      const rest = status.bonus_interval - ((Number(status.streak) || 0) % status.bonus_interval);
+      document.getElementById('streakNote').textContent =
+        `${status.bonus_interval}日連続ごとに +${status.bonus_points}pt（あと${rest}日）`;
+      document.getElementById('streak').style.display = 'block';
+      if (status.played_today) {
+        document.getElementById('playedNote').hidden = false;
+        const form = document.getElementById('dailyForm');
+        if (form) form.remove();
+      }
+    })
+    .catch(() => {});
+}
+
+// 問題の準備中に二重送信されないようにする（その日最初の挑戦では LLM で生成するため）
+const dailyForm = document.getElementById('dailyForm');
+if (dailyForm) {
+  dailyForm.addEventListener('submit', (e) => {
+    if (dailyForm.dataset.submitting) {
+      e.preventDefault();
+      return;
+    }
+    dailyForm.dataset.submitting = '1';
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('generatingMessage').hidden = false;
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) {
+      delete dailyForm.dataset.submitting;
+      document.getElementById('startBtn').disabled = false;
+      document.getElementById('generatingMessage').hidden = true;
+    }
+  });
+}
+
+const hamburgerBtn = document.getElementById('hamburgerBtn');
+const topbarNav = document.getElementById('topbarNav');
+if (hamburgerBtn && topbarNav) {
+  hamburgerBtn.addEventListener('click', () => {
+    hamburgerBtn.classList.toggle('active');
+    topbarNav.classList.toggle('open');
+  });
+  document.addEventListener('click', (e) => {
+    if (!hamburgerBtn.contains(e.target) && !topbarNav.contains(e.target)) {
+      hamburgerBtn.classList.remove('active');
+      topbarNav.classList.remove('open');
+    }
+  });
+}
+</script>
+</body>
+</html>

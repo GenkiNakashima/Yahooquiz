@@ -6,6 +6,7 @@ import answer_checker
 import llm_client
 from llm_client import QuizGenerationError
 from services.quiz_set_service import save_quiz_set, get_quiz, get_quiz_set, record_answer, score_from_results
+from services import daily_challenge_service as daily
 import os
 import logging
 from dotenv import load_dotenv
@@ -91,6 +92,7 @@ quiz_generator = QuizGenerator()
 TOTAL_ROUNDS = 5
 QUIZ_GENERATION_ERROR_MESSAGE = "現在クイズを生成できません。しばらく時間をおいて再度お試しください。"
 QUIZ_STORAGE_ERROR_MESSAGE = "現在ゲームを開始・進行できません（データベースに接続できません）。しばらく時間をおいて再度お試しください。"
+DAILY_GENRE_LABEL = 'ホットトピック'
 
 @app.route('/favicon.ico')
 def favicon():
@@ -161,13 +163,56 @@ def game():
            logger.exception("クイズの保存に失敗しました")
            return render_template('error.html', error_message=QUIZ_STORAGE_ERROR_MESSAGE), 503
 
-       session['ai_level'] = ai_level
-       session['score'] = {'player': 0, 'ai': 0}
-       session['round'] = 0
-       session['total_rounds'] = TOTAL_ROUNDS
-       session['quiz_set_id'] = quiz_set_id
+       _start_session_game(quiz_set_id, ai_level)
        return redirect(url_for('quiz'))
    return render_template('game.html')
+
+
+def _start_session_game(quiz_set_id, ai_level):
+    session['ai_level'] = ai_level
+    session['score'] = {'player': 0, 'ai': 0}
+    session['round'] = 0
+    session['total_rounds'] = TOTAL_ROUNDS
+    session['quiz_set_id'] = quiz_set_id
+
+
+@app.route('/daily', methods=['GET', 'POST'])
+def daily_challenge():
+    """
+    デイリーチャレンジ。全員が同じ5問（日本時間の日付ごと）を、ジャンル・AIの強さを固定して遊ぶ。
+    同じブラウザでは1日1回だけ（ログイン中のユーザーの記録はアカウントごとに1日1回。daily_challenge_service 参照）。
+    """
+    today = daily.today_jst()
+    already_played = session.get('daily_played') == today
+    if request.method == 'GET':
+        return render_template('daily.html', daily_date=today, already_played=already_played,
+                               genre_label=DAILY_GENRE_LABEL, total=TOTAL_ROUNDS)
+
+    if already_played:
+        # 途中で離れた場合は続きから、遊び終えていれば挑戦済みの表示へ（新しく始め直すことはできない）
+        in_progress = (session.get('daily_date') == today
+                       and session.get('quiz_set_id') == session.get('daily_quiz_set_id')
+                       and session.get('round', 0) < session.get('total_rounds', TOTAL_ROUNDS))
+        if in_progress:
+            return redirect(url_for('quiz'))
+        return redirect(url_for('daily_challenge'))
+
+    def generate():
+        return quiz_generator.create_quiz_set(TOTAL_ROUNDS, daily.DAILY_GENRE)
+
+    try:
+        quiz_set_id = daily.start_daily_game(today, generate)
+    except QuizGenerationError:
+        return render_template('error.html', error_message=QUIZ_GENERATION_ERROR_MESSAGE), 503
+    except Exception:
+        logger.exception("デイリーチャレンジの開始に失敗しました")
+        return render_template('error.html', error_message=QUIZ_STORAGE_ERROR_MESSAGE), 503
+
+    _start_session_game(quiz_set_id, daily.DAILY_AI_LEVEL)
+    session['daily_played'] = today
+    session['daily_date'] = today
+    session['daily_quiz_set_id'] = quiz_set_id
+    return redirect(url_for('quiz'))
 
 def _is_text_question(quiz_data):
     return quiz_data.get('answer_format') == ANSWER_FORMAT_TEXT
@@ -308,19 +353,23 @@ def quiz():
                             total=session['total_rounds'],
                             ai_level=session.get('ai_level', 'normal'))
 
-def _answer_review(quiz_set_id):
+def _load_quiz_set(quiz_set_id):
+    """結果画面用にクイズセットを取得する。取得できない場合は None（結果画面は表示する）"""
+    if not quiz_set_id:
+        return None
+    try:
+        return get_quiz_set(quiz_set_id)
+    except Exception:
+        logger.exception("クイズセットの取得に失敗しました")
+        return None
+
+
+def _answer_review(data):
     """
     結果画面に出す全問の正解一覧（記述式は別表記も）。5問目は回答後すぐ結果画面に移るため、ここで確認できるようにする。
     途中で結果画面を開いて答えを見られないよう、全ラウンドの回答が記録されている場合だけ返す。
     取得できない場合は空（一覧を出さないだけで、結果画面は表示する）。
     """
-    if not quiz_set_id:
-        return []
-    try:
-        data = get_quiz_set(quiz_set_id)
-    except Exception:
-        logger.exception("正解一覧の取得に失敗しました")
-        return []
     quizzes = (data or {}).get('quizzes') or []
     results = (data or {}).get('results') or {}
     if not quizzes or any(str(i) not in results for i in range(len(quizzes))):
@@ -340,12 +389,26 @@ def result():
        return redirect(url_for('index'))
    
    ai_level = session.get('ai_level', 'normal')
+   data = _load_quiz_set(session.get('quiz_set_id'))
+   review = _answer_review(data)
    return render_template('result.html',
                         player_score=session['score']['player'],
                         ai_score=session['score']['ai'],
                         total=session['total_rounds'],
                         ai_level=ai_level,
-                        review=_answer_review(session.get('quiz_set_id')))
+                        review=review,
+                        daily_share=_daily_share(data) if review else None)
+
+
+def _daily_share(data):
+    """デイリーチャレンジを遊び終えた場合のシェア用の文章と URL（それ以外は None）"""
+    if not daily.is_daily_quiz_set(data):
+        return None
+    return {
+        'text': daily.share_text(data['metadata'].get('daily_date'), data.get('quizzes'), data.get('results')),
+        # 絶対 URL は画面側で location.origin から作る（Cloud Run の手前のプロキシで https が http に見えるため）
+        'path': url_for('daily_challenge'),
+    }
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 8080))

@@ -79,6 +79,14 @@
     text-transform: uppercase; color: rgba(26,26,24,0.35);
   }
 
+  .daily-link {
+    margin-top: 6px; padding: 10px 22px;
+    border: 1px solid rgba(184,150,46,0.35); border-radius: 2px;
+    font-size: 13px; letter-spacing: 0.08em; color: var(--charcoal);
+    text-decoration: none; transition: all 0.3s var(--ease);
+  }
+  .daily-link:hover { border-color: var(--gold); background: rgba(184,150,46,0.08); }
+
   /* topbar guest state */
   .topbar-guest { display: flex; gap: 4px; }
 
@@ -232,6 +240,7 @@
       <span class="cta-arrow">→</span>
     </a>
     <span class="cta-hint">Press to begin</span>
+    <a href="/daily" class="daily-link">📅 デイリーチャレンジ（今日の5問・1日1回）</a>
   </div>
 </main>
 

@@ -9,6 +9,9 @@ AIとクイズで対戦するWebアプリケーション（認証・ポイント
 - 1ゲーム分（5問）の問題をゲーム開始時に1回の LLM 呼び出しでまとめて生成し、Firestore に保存
 - AI対戦相手との早押しクイズバトル
 - 3段階の難易度（強い・普通・弱い）
+- デイリーチャレンジ（`/daily`）: 全員が同じ5問（日本時間の日付ごと・ジャンルはホットトピック・AIはノーマルで固定）を1日1回遊ぶ。
+  問題はその日最初の挑戦時に1回だけ生成する。ログイン中は連続日数を記録し、7日連続ごとに300ポイントのボーナス。
+  結果はネタバレなしの絵文字（⭕❌🤖）でコピー・Xでシェアできる
 
 ### 認証機能
 - メールアドレス + パスワードでのユーザー登録・ログイン
@@ -245,6 +248,18 @@ gcloud firestore fields ttls update expires_at \
 ```
 Firebase コンソール（Firestore → TTL）からも設定できます。
 
+### デイリーチャレンジの保存（Firestore `daily_challenges` / `daily_results` コレクション）
+
+- `daily_challenges/{YYYY-MM-DD}`: その日（日本時間）の5問。`expires_at`（作成から3日後）を過ぎたら TTL で削除する。
+  遊ぶときはこの5問を `quiz_sets` にコピーするので、回答の記録・正解一覧・対戦結果の記録は通常のゲームと同じ
+- `daily_results/{YYYY-MM-DD}_{user_id}`: ログイン中のユーザーの、その日の結果（1日1件。削除しない）
+- `users` に `daily_streak` / `daily_best_streak` / `daily_last_date` を追加。ボーナスは `points_transactions`（`type: daily_streak_bonus`）に記録
+
+```bash
+gcloud firestore fields ttls update expires_at \
+  --collection-group=daily_challenges --enable-ttl --project=YOUR_PROJECT_ID
+```
+
 ### テスト
 
 LLM の API・ニュース記事の取得・Firestore は実際には使わず、モックでテストします。
@@ -300,6 +315,7 @@ gcloud config set project YOUR_PROJECT_ID
    - プロジェクトで Firestore（Native モード）のデータベースを作成済みであること
    - Cloud Run のサービスアカウントに Firestore の読み書き権限（例: `roles/datastore.user`）があること
    - `quiz_sets` の TTL ポリシーを設定済みであること（「クイズデータの保存」を参照）
+   - `daily_challenges` の TTL ポリシーを設定済みであること（「デイリーチャレンジの保存」を参照）
 
 3. API キー・`SECRET_KEY`・`JWT_SECRET_KEY` を Secret Manager に登録する（最初に1回だけ）
 

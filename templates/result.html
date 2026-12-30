@@ -106,6 +106,33 @@
   .review-answer { margin-top: 4px; font-size: 15px; color: var(--charcoal); overflow-wrap: anywhere; }
   .review-aliases { margin-top: 2px; font-size: 12px; color: rgba(26,26,24,0.55); overflow-wrap: anywhere; }
 
+  /* デイリーチャレンジのシェア */
+  .share-card {
+    width: 100%; max-width: 680px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(184,150,46,0.3); border-radius: 2px;
+    padding: 28px 32px; text-align: center;
+    animation: fadeUp 0.8s var(--ease) 0.3s both;
+  }
+  .share-preview {
+    margin: 0 auto; padding: 14px 18px; display: inline-block; text-align: left;
+    background: rgba(26,26,24,0.04); border-radius: 2px;
+    font-family: var(--font-body); font-size: 15px; line-height: 1.8;
+    color: var(--charcoal); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .share-legend { margin-top: 10px; font-size: 11px; color: rgba(26,26,24,0.55); }
+  .share-streak { margin-top: 10px; font-size: 14px; color: var(--charcoal); }
+  .share-actions { margin-top: 16px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .share-btn {
+    display: inline-flex; align-items: center; height: 42px; padding: 0 22px;
+    background: transparent; border: 1px solid rgba(26,26,24,0.25); border-radius: 2px;
+    font-family: var(--font-body); font-size: 12px; letter-spacing: 0.1em;
+    color: var(--charcoal); text-decoration: none; cursor: pointer;
+    transition: all 0.3s var(--ease);
+  }
+  .share-btn:hover { border-color: var(--gold); background: rgba(184,150,46,0.08); }
+
   /* Points earned banner */
   .points-banner {
     width: 100%; max-width: 680px; display: none;
@@ -220,6 +247,22 @@
     {% endif %}
   </div>
 
+  {% if daily_share %}
+  <!-- デイリーチャレンジの結果（問題文・正解を含まない） -->
+  <section class="share-card" aria-label="デイリーチャレンジの結果をシェア"
+           data-share-text="{{ daily_share.text }}" data-share-path="{{ daily_share.path }}" id="shareCard">
+    <div class="review-label">デイリーチャレンジの結果</div>
+    <pre class="share-preview" id="sharePreview">{{ daily_share.text }}</pre>
+    <div class="share-legend">⭕ 正解　❌ 不正解　🤖 AIが先に回答</div>
+    <div class="share-streak" id="dailyStreak" hidden></div>
+    <div class="share-actions">
+      <button type="button" class="share-btn" id="copyShareBtn">結果をコピー</button>
+      <a class="share-btn" id="xShareLink" target="_blank" rel="noopener noreferrer">Xでシェア</a>
+      <button type="button" class="share-btn" id="nativeShareBtn" hidden>シェア</button>
+    </div>
+  </section>
+  {% endif %}
+
   {% if review %}
   <!-- 正解一覧 -->
   <section class="review-card" aria-label="正解一覧">
@@ -250,6 +293,9 @@
 <script src="/static/javascript/api.js"></script>
 <script>
 const accessToken = localStorage.getItem('access_token');
+// デイリーチャレンジのときだけあるシェア欄（通常のゲームでは null）
+const shareCard = document.getElementById('shareCard');
+let dailyStreakLine = '';
 
 if (accessToken) {
   fetch('/api/users/me', { headers: { 'Authorization': `Bearer ${accessToken}` } })
@@ -269,11 +315,79 @@ if (accessToken) {
     <a href="/leaderboard" class="nav-btn">ランキング</a>
   `;
   submitMatchResult();
+  submitDailyResult();
 } else {
   document.getElementById('topbarNav').innerHTML = `
     <a href="/login" class="nav-btn">ログイン</a>
     <a href="/register" class="nav-btn">新規登録</a>
   `;
+}
+
+function showPoints(text) {
+  const banner = document.getElementById('pointsMessage');
+  const el = document.getElementById('pointsText');
+  el.textContent = el.textContent ? `${el.textContent}　${text}` : text;
+  banner.style.display = 'block';
+}
+
+// ---- デイリーチャレンジ: シェアと連続日数 ----
+
+function shareMessage() {
+  const lines = [shareCard.dataset.shareText];
+  if (dailyStreakLine) lines.push(dailyStreakLine);
+  lines.push(new URL(shareCard.dataset.sharePath, location.origin).href);
+  return lines.join('\n');
+}
+
+function updateShareLinks() {
+  document.getElementById('xShareLink').href =
+    'https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareMessage());
+}
+
+if (shareCard) {
+  updateShareLinks();
+  document.getElementById('copyShareBtn').addEventListener('click', async (e) => {
+    try {
+      await navigator.clipboard.writeText(shareMessage());
+      e.target.textContent = 'コピーしました';
+    } catch (err) {
+      e.target.textContent = 'コピーできませんでした';
+    }
+    setTimeout(() => { e.target.textContent = '結果をコピー'; }, 2000);
+  });
+  if (navigator.share) {
+    const nativeBtn = document.getElementById('nativeShareBtn');
+    nativeBtn.hidden = false;
+    nativeBtn.addEventListener('click', () => {
+      navigator.share({ text: shareMessage() }).catch(() => {});
+    });
+  }
+}
+
+async function submitDailyResult() {
+  // デイリーチャレンジのときだけ、アカウントの結果として記録して連続日数を更新する（1日1回だけ記録される）
+  if (!shareCard) return;
+  try {
+    const r = await fetch('/api/daily/complete', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data.streak) {
+      dailyStreakLine = `🔥 ${data.streak}日連続`;
+      const el = document.getElementById('dailyStreak');
+      el.textContent = data.newly_recorded
+        ? `🔥 ${data.streak}日連続で挑戦中（最高 ${data.best_streak}日）`
+        : `今日の結果は記録済みです（🔥 ${data.streak}日連続）`;
+      el.hidden = false;
+      updateShareLinks();
+    }
+    if (data.bonus_points) {
+      showPoints(`🔥 ${data.streak}日連続ボーナス +${data.bonus_points} ポイント！`);
+    }
+  } catch (e) { console.error(e); }
 }
 
 async function submitMatchResult() {
@@ -288,9 +402,7 @@ async function submitMatchResult() {
     if (r.ok) {
       const data = await r.json();
       if (data.is_winner && data.points_awarded) {
-        const banner = document.getElementById('pointsMessage');
-        document.getElementById('pointsText').textContent = `+${data.points_awarded} ポイント獲得！`;
-        banner.style.display = 'block';
+        showPoints(`+${data.points_awarded} ポイント獲得！`);
       }
     }
   } catch (e) { console.error(e); }

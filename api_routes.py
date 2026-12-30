@@ -3,6 +3,7 @@ from flask import Blueprint, request, jsonify, session
 from services.auth import require_auth
 from services.user_service import register_user, login_user, get_user_by_id, refresh_access_token
 from services.match_service import record_game_result, get_user_match_history, get_leaderboard
+from services.daily_challenge_service import record_daily_completion, get_daily_status
 from services.icon_service import get_available_icons, purchase_icon, get_user_icons, get_points_transactions
 from middleware.security import validate_json, sanitize_input, validate_uuid
 import logging
@@ -148,6 +149,34 @@ def api_create_match():
 
     _, result, status = record_game_result(request.current_user['id'], quiz_set_id)
     return jsonify(result), status
+
+# ============================================================================
+# Daily Challenge Routes
+# ============================================================================
+
+@api.route('/daily/complete', methods=['POST'])
+@require_auth
+def api_complete_daily():
+    """
+    現在のセッションで遊び終えたデイリーチャレンジを、ログイン中のユーザーの結果として記録し、連続日数を更新する。
+    結果はサーバー側に記録した回答結果から確定する。同じ日は1回だけ記録され、2回目以降は最初の記録を返す（200）。
+    """
+    quiz_set_id = session.get('quiz_set_id')
+    if not quiz_set_id:
+        return jsonify({'error': 'No game to record'}), 400
+
+    _, result, status = record_daily_completion(request.current_user['id'], quiz_set_id)
+    return jsonify(result), status
+
+@api.route('/daily/status', methods=['GET'])
+@require_auth
+def api_daily_status():
+    """ログイン中のユーザーの今日の挑戦状況と連続日数"""
+    try:
+        return jsonify(get_daily_status(request.current_user['id'])), 200
+    except Exception:
+        logger.exception("デイリーチャレンジの状況の取得に失敗しました")
+        return jsonify({'error': 'Failed to get daily status'}), 500
 
 # ============================================================================
 # Icon Routes
